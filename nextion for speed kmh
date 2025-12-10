@@ -1,0 +1,56 @@
+#include <Nextion.h>
+
+// Inisialisasi Serial untuk Nextion
+#define NEXTION_RX_PIN 16  // Pin RX ESP32 untuk komunikasi dengan Nextion
+#define NEXTION_TX_PIN 17  // Pin TX ESP32 untuk komunikasi dengan Nextion
+HardwareSerial nextionSerial(1);
+
+#define IR_SENSOR_PIN 2  // Pin di mana sensor IR terhubung
+#define INTERRUPT_PIN 2  // Pin yang digunakan untuk interrupt
+
+volatile unsigned long lastTime = 0;  // Waktu deteksi terakhir
+volatile unsigned long duration = 0;  // Durasi antara dua deteksi
+
+const float wheelDiameter = 0.5; // Diameter roda dalam meter
+const float wheelCircumference = 3.14159 * wheelDiameter; // Keliling roda dalam meter
+
+NexText rpmText = NexText(0, 1, "t0");  // Objek text RPM pada Nextion (Page 0, Component ID 1)
+NexText speedText = NexText(0, 2, "t1"); // Objek text Speed pada Nextion (Page 0, Component ID 2)
+
+void IRAM_ATTR isr() {
+  unsigned long currentTime = micros(); // Dapatkan waktu saat ini dalam mikrodetik
+  duration = currentTime - lastTime;    // Hitung durasi antara dua deteksi
+  lastTime = currentTime;               // Update waktu terakhir
+}
+
+void setup() {
+  Serial.begin(115200); // Inisialisasi Serial untuk debug
+  nextionSerial.begin(9600, SERIAL_8N1, NEXTION_RX_PIN, NEXTION_TX_PIN); // Inisialisasi Serial untuk Nextion
+  
+  pinMode(IR_SENSOR_PIN, INPUT);
+  attachInterrupt(digitalPinToInterrupt(INTERRUPT_PIN), isr, FALLING); // Aktifkan interrupt pada pin saat sinyal jatuh (FALLING)
+  
+  // Inisialisasi objek Nextion
+  nexInit();
+}
+
+void loop() {
+  if (duration > 0) {
+    // Hitung RPM
+    float rpm = (60.0 * 1000000) / duration;
+    
+    // Konversi RPM ke kecepatan linear dalam km/h
+    float speedKmh = (rpm * wheelCircumference * 60) / 1000;
+    
+    // Kirim nilai RPM ke Nextion
+    char buffer[10];
+    dtostrf(rpm, 4, 1, buffer); // Konversi float ke string dengan 1 desimal
+    rpmText.setText(buffer); // Kirim teks ke komponen Nextion
+    
+    // Kirim nilai Speed ke Nextion
+    dtostrf(speedKmh, 4, 1, buffer);
+    speedText.setText(buffer);
+    
+    duration = 0; // Reset durasi setelah dihitung
+  }
+}
